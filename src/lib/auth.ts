@@ -57,7 +57,7 @@ export async function login(email: string, password: string) {
 
   const session = await createSessionRecord(user.id);
   await setSessionCookie(session.id);
-  return { id: user.id, name: user.name, email: user.email };
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
 }
 
 export async function logout() {

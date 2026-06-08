@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
 import { seedColleges } from "../src/lib/seed-data";
 
 const prisma = new PrismaClient();
@@ -7,6 +8,7 @@ async function main() {
   await prisma.savedCollege.deleteMany();
   await prisma.savedComparison.deleteMany();
   await prisma.session.deleteMany();
+  await prisma.user.deleteMany();
   await prisma.review.deleteMany();
   await prisma.cutoff.deleteMany();
   await prisma.course.deleteMany();
@@ -30,6 +32,10 @@ async function main() {
         highestPackage: college.highestPackage,
         placementRate: college.placementRate,
         campusSize: college.campusSize,
+        nirfRank: college.nirfRank,
+        dataVerifiedAt: new Date(college.dataVerifiedAt),
+        dataSourceUrls: college.dataSourceUrls,
+        dataNotes: college.dataNotes,
         exams: college.exams,
         programs: college.programs,
         facilities: college.facilities,
@@ -63,6 +69,19 @@ async function main() {
   }
 
   console.log(`Seeded ${seedColleges.length} colleges`);
+
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+    const admin = await prisma.user.create({
+      data: {
+        name: process.env.ADMIN_NAME || "CampusCompass Admin",
+        email: process.env.ADMIN_EMAIL.trim().toLowerCase(),
+        passwordHash: await hash(process.env.ADMIN_PASSWORD, 12),
+        role: "admin"
+      },
+      select: { email: true }
+    });
+    console.log(`Seeded admin user ${admin.email}`);
+  }
 }
 
 main()

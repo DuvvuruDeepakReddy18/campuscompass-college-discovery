@@ -1,10 +1,25 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
 const shotDir = "C:\\tmp\\campuscompass-verification";
 const baseUrl = process.env.BASE_URL ?? "http://127.0.0.1:3007";
 await mkdir(shotDir, { recursive: true });
+
+async function getLocalEnvValue(key) {
+  if (process.env[key]) return process.env[key];
+  try {
+    const envText = await readFile(".env.local", "utf8");
+    const line = envText
+      .split(/\r?\n/)
+      .find((item) => item.trim().startsWith(`${key}=`));
+    return line?.slice(key.length + 1).trim().replace(/^["']|["']$/g, "") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+const adminImportToken = await getLocalEnvValue("ADMIN_IMPORT_TOKEN");
 
 const browser = await chromium.launch({
   executablePath: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -85,6 +100,10 @@ try {
 
   await page.goto(`${baseUrl}/admin/import`, { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "College CSV import" }).waitFor({ timeout: 10000 });
+  if (adminImportToken) {
+    await page.getByText("Token fallback").click();
+    await page.getByLabel("Admin token").fill(adminImportToken);
+  }
   await page.getByRole("button", { name: "Import colleges" }).click();
   await page.getByText("Imported 1 college rows.").waitFor({ timeout: 10000 });
   checks.push("admin CSV import accepted structured catalog data");

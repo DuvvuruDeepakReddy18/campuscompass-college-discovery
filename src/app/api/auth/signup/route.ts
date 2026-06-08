@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { signUp } from "@/lib/auth";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { authSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, "auth:signup", { limit: 8, windowMs: 10 * 60 * 1000 });
+  if (limited) return limited;
+
   const body = await request.json().catch(() => null);
   const parsed = authSchema.safeParse(body);
 

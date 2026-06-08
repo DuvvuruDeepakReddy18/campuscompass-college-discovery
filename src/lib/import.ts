@@ -80,6 +80,11 @@ function toNumber(record: Record<string, string>, key: string) {
   return value;
 }
 
+function toOptionalNumber(record: Record<string, string>, key: string) {
+  if (!record[key]) return null;
+  return toNumber(record, key);
+}
+
 function splitList(value: string) {
   return value
     .split("|")
@@ -117,6 +122,10 @@ export function parseCollegeCsv(csv: string): CollegeImportRow[] {
       highestPackage: toNumber(record, "highestPackage"),
       placementRate: toNumber(record, "placementRate"),
       campusSize: toNumber(record, "campusSize"),
+      nirfRank: toOptionalNumber(record, "nirfRank"),
+      dataVerifiedAt: record.dataVerifiedAt?.trim() || new Date().toISOString(),
+      dataSourceUrls: splitList(record.dataSourceUrls ?? ""),
+      dataNotes: record.dataNotes?.trim() || "Imported from admin CSV.",
       exams: splitList(record.exams),
       programs: splitList(record.programs),
       facilities: splitList(record.facilities),
@@ -125,5 +134,5 @@ export function parseCollegeCsv(csv: string): CollegeImportRow[] {
   });
 }
 
-export const sampleCollegeCsv = `name,city,state,type,overview,established,accreditation,annualFees,rating,medianPackage,highestPackage,placementRate,campusSize,exams,programs,facilities,topRecruiters
-Demo Institute,Hyderabad,Telangana,Private,Focused engineering college,2001,NAAC A,180000,4.2,8.5,24,82,45,JEE Main|TS EAMCET,Computer Science|AI,Labs|Hostels,Infosys|TCS`;
+export const sampleCollegeCsv = `name,city,state,type,overview,established,accreditation,annualFees,rating,medianPackage,highestPackage,placementRate,campusSize,nirfRank,dataVerifiedAt,dataSourceUrls,dataNotes,exams,programs,facilities,topRecruiters
+Demo Institute,Hyderabad,Telangana,Private,Focused engineering college,2001,NAAC A,180000,4.2,8.5,24,82,45,101,2026-06-08T00:00:00.000Z,https://www.nirfindia.org/Rankings/2025/EngineeringRanking150.html|https://example.edu,Imported with NIRF 2025 rank-band and official website reference,JEE Main|TS EAMCET,Computer Science|AI,Labs|Hostels,Infosys|TCS`;

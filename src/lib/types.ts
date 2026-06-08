@@ -34,6 +34,10 @@ export type CollegeSummary = {
   medianPackage: number;
   highestPackage: number;
   placementRate: number;
+  nirfRank?: number | null;
+  dataVerifiedAt: string;
+  dataSourceUrls: string[];
+  dataNotes: string;
   exams: string[];
   programs: string[];
   saved: boolean;
@@ -87,6 +91,14 @@ export type PredictorMatch = CollegeSummary & {
   confidence: "Likely" | "Reach" | "Ambitious";
   fitScore: number;
   rankDelta: number;
+  scoreBreakdown: {
+    rank: number;
+    program: number;
+    placement: number;
+    fees: number;
+    institute: number;
+  };
+  riskFactors: string[];
   explanation: string;
 };
 
@@ -94,6 +106,7 @@ export type UserSafe = {
   id: string;
   name: string;
   email: string;
+  role: "student" | "admin";
 };
 
 export type SavedComparison = {
@@ -146,6 +159,10 @@ export type CollegeImportRow = {
   highestPackage: number;
   placementRate: number;
   campusSize: number;
+  nirfRank?: number | null;
+  dataVerifiedAt?: string;
+  dataSourceUrls?: string[];
+  dataNotes?: string;
   exams: string[];
   programs: string[];
   facilities: string[];

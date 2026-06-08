@@ -12,6 +12,7 @@ model User {
   name              String
   email             String            @unique
   passwordHash      String
+  role              String            @default("student")
   createdAt         DateTime          @default(now())
   sessions          Session[]
   savedColleges     SavedCollege[]
@@ -46,6 +47,10 @@ model College {
   highestPackage Float
   placementRate  Float
   campusSize     Int
+  nirfRank        Int?
+  dataVerifiedAt DateTime?
+  dataSourceUrls String[]       @default([])
+  dataNotes      String         @default("")
   exams          String[]
   programs       String[]
   facilities     String[]

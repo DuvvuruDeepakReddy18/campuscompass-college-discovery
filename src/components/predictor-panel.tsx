@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { Calculator, CheckCircle2, Plus } from "lucide-react";
+import { AlertTriangle, Calculator, CheckCircle2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatRank } from "@/lib/format";
 import type { CollegeSummary, PredictorMatch, SearchResponse } from "@/lib/types";
@@ -143,6 +143,22 @@ export function PredictorPanel({ facets, onCompare }: PredictorPanelProps) {
             <p className="mt-2 text-xs leading-5 text-muted">
               Closing rank {formatRank(match.matchedCutoff.closingRank)}. {match.explanation}
             </p>
+            <div className="mt-3 grid grid-cols-5 gap-1 text-center text-[10px] font-semibold text-muted">
+              {Object.entries(match.scoreBreakdown).map(([label, score]) => (
+                <div key={label} className="rounded border border-border bg-white px-1 py-1">
+                  <p className="capitalize">{label}</p>
+                  <p className="text-foreground">{score}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 space-y-1">
+              {match.riskFactors.slice(0, 2).map((risk) => (
+                <p key={risk} className="flex gap-1 text-xs leading-5 text-muted">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  {risk}
+                </p>
+              ))}
+            </div>
           </div>
         ))}
         {!matches.length ? (

@@ -1,6 +1,78 @@
 import type { CollegeDetail } from "@/lib/types";
 
-export const seedColleges: CollegeDetail[] = [
+const NIRF_2025_ENGINEERING_URL = "https://www.nirfindia.org/Rankings/2025/EngineeringRanking.html";
+const NIRF_2025_ENGINEERING_101_150_URL =
+  "https://www.nirfindia.org/Rankings/2025/EngineeringRanking150.html";
+const VERIFIED_AT = "2026-06-08T00:00:00.000Z";
+
+const sourceMetadata: Record<
+  string,
+  { nirfRank: number | null; officialUrl: string; note: string; extraUrl?: string }
+> = {
+  "iit-delhi": {
+    nirfRank: 2,
+    officialUrl: "https://home.iitd.ac.in/",
+    note: "NIRF 2025 Engineering rank 2 plus official institute website."
+  },
+  "iit-bombay": {
+    nirfRank: 3,
+    officialUrl: "https://www.iitb.ac.in/",
+    note: "NIRF 2025 Engineering rank 3 plus official institute website."
+  },
+  "bits-pilani": {
+    nirfRank: 11,
+    officialUrl: "https://www.bits-pilani.ac.in/",
+    note: "NIRF 2025 Engineering rank 11 plus official institute website."
+  },
+  "vit-vellore": {
+    nirfRank: 16,
+    officialUrl: "https://vit.ac.in/",
+    note: "NIRF 2025 Engineering rank 16 plus official institute website."
+  },
+  "manipal-institute-technology": {
+    nirfRank: 59,
+    officialUrl: "https://manipal.edu/mit.html",
+    note: "NIRF 2025 Engineering rank 59 plus official institute website."
+  },
+  "srmist-chennai": {
+    nirfRank: 14,
+    officialUrl: "https://www.srmist.edu.in/",
+    note: "NIRF 2025 Engineering rank 14 plus official institute website."
+  },
+  "jadavpur-university": {
+    nirfRank: 18,
+    officialUrl: "https://jadavpuruniversity.in/",
+    note: "NIRF 2025 Engineering rank 18 plus official university website."
+  },
+  "anna-university-ceg": {
+    nirfRank: 20,
+    officialUrl: "https://www.annauniv.edu/",
+    note: "NIRF 2025 Engineering rank 20 for Anna University plus official university website."
+  },
+  "iiit-hyderabad": {
+    nirfRank: 38,
+    officialUrl: "https://www.iiit.ac.in/",
+    note: "NIRF 2025 Engineering rank 38 plus official institute website."
+  },
+  "amrita-vishwa-vidyapeetham": {
+    nirfRank: 23,
+    officialUrl: "https://www.amrita.edu/",
+    note: "NIRF 2025 Engineering rank 23 plus official university website."
+  },
+  "rv-college-engineering": {
+    nirfRank: null,
+    officialUrl: "https://rvce.edu.in/",
+    extraUrl: NIRF_2025_ENGINEERING_101_150_URL,
+    note: "NIRF 2025 Engineering rank-band 101-150 plus official college website."
+  },
+  "thapar-institute": {
+    nirfRank: 29,
+    officialUrl: "https://www.thapar.edu/",
+    note: "NIRF 2025 Engineering rank 29 plus official institute website."
+  }
+};
+
+const rawSeedColleges = [
   {
     id: "iit-delhi",
     slug: "iit-delhi",
@@ -566,6 +638,21 @@ export const seedColleges: CollegeDetail[] = [
     saved: false
   }
 ];
+
+export const seedColleges: CollegeDetail[] = rawSeedColleges.map((college) => {
+  const source = sourceMetadata[college.id];
+  const sourceUrls = [NIRF_2025_ENGINEERING_URL, source.extraUrl, source.officialUrl].filter(
+    Boolean
+  ) as string[];
+
+  return {
+    ...college,
+    nirfRank: source.nirfRank,
+    dataVerifiedAt: VERIFIED_AT,
+    dataSourceUrls: Array.from(new Set(sourceUrls)),
+    dataNotes: `${source.note} Fees, cutoffs, placements, and reviews are normalized for product demonstration and should be rechecked before admission decisions.`
+  };
+});
 
 export const catalogFacets = {
   states: Array.from(new Set(seedColleges.map((college) => college.state))).sort(),

@@ -1,6 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Building2, CalendarDays, MapPin, Star, UsersRound } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  CalendarDays,
+  ExternalLink,
+  MapPin,
+  ShieldCheck,
+  Star,
+  UsersRound
+} from "lucide-react";
 import { DiscussionPanel } from "@/components/discussion-panel";
 import { DetailActions } from "@/components/detail-actions";
 import { getCurrentUser } from "@/lib/auth";
@@ -92,6 +101,41 @@ export default async function CollegePage({
             <div>
               <p className="text-xs text-muted">Campus size</p>
               <p className="font-semibold text-foreground">{college.campusSize} acres</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-5 rounded-lg border border-border bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-accent" />
+          <h2 className="text-xl font-semibold text-foreground">Verified data sources</h2>
+        </div>
+        <div className="mt-4 grid gap-3 lg:grid-cols-[280px_1fr]">
+          <div className="rounded-lg border border-border bg-slate-50 p-3">
+            <p className="text-xs text-muted">NIRF 2025 Engineering</p>
+            <p className="mt-1 text-lg font-semibold text-foreground">
+              {college.nirfRank ? `Rank ${college.nirfRank}` : "Rank-band / official source"}
+            </p>
+            <p className="mt-2 text-xs text-muted">
+              Verified {new Date(college.dataVerifiedAt).toLocaleDateString("en-IN")}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-slate-50 p-3">
+            <p className="text-sm leading-6 text-muted">{college.dataNotes}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {college.dataSourceUrls.map((url, index) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-white px-3 text-xs font-semibold text-foreground transition hover:bg-slate-50"
+                >
+                  Source {index + 1}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              ))}
             </div>
           </div>
         </div>

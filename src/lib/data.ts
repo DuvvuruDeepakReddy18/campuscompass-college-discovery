@@ -19,9 +19,10 @@ import type {
 import { getPrisma } from "@/lib/prisma";
 import { catalogFacets, seedColleges } from "@/lib/seed-data";
 
-type DbCollege = Omit<CollegeDetail, "saved" | "courses" | "cutoffs" | "reviews"> & {
+type DbCollege = Omit<CollegeDetail, "saved" | "courses" | "cutoffs" | "reviews" | "dataVerifiedAt"> & {
   createdAt: Date;
   updatedAt: Date;
+  dataVerifiedAt: Date | null;
   courses: Array<Course & { id: string; collegeId: string }>;
   cutoffs: Array<Cutoff & { id: string; collegeId: string }>;
   reviews: Array<Review & { id: string; collegeId: string; createdAt: Date }>;
@@ -30,6 +31,8 @@ type DbCollege = Omit<CollegeDetail, "saved" | "courses" | "cutoffs" | "reviews"
 type UserWithPassword = UserSafe & {
   passwordHash: string;
 };
+
+type UserRole = UserSafe["role"];
 
 type MemoryStore = {
   colleges: CollegeDetail[];
@@ -88,6 +91,10 @@ function getMemoryUser(userId: string) {
   return getMemory().users.get(userId);
 }
 
+function normalizeRole(role?: string): UserRole {
+  return role === "admin" ? "admin" : "student";
+}
+
 function toSummary(college: CollegeDetail, saved = false): CollegeSummary {
   return {
     id: college.id,
@@ -101,6 +108,10 @@ function toSummary(college: CollegeDetail, saved = false): CollegeSummary {
     medianPackage: college.medianPackage,
     highestPackage: college.highestPackage,
     placementRate: college.placementRate,
+    nirfRank: college.nirfRank ?? null,
+    dataVerifiedAt: college.dataVerifiedAt,
+    dataSourceUrls: college.dataSourceUrls,
+    dataNotes: college.dataNotes,
     exams: college.exams,
     programs: college.programs,
     saved
@@ -124,6 +135,10 @@ function mapDbCollege(college: DbCollege, saved = false): CollegeDetail {
     highestPackage: college.highestPackage,
     placementRate: college.placementRate,
     campusSize: college.campusSize,
+    nirfRank: college.nirfRank,
+    dataVerifiedAt: college.dataVerifiedAt?.toISOString() ?? new Date(0).toISOString(),
+    dataSourceUrls: college.dataSourceUrls,
+    dataNotes: college.dataNotes,
     exams: college.exams,
     programs: college.programs,
     facilities: college.facilities,
@@ -330,20 +345,88 @@ function confidenceFor(rank: number, closingRank: number): PredictorMatch["confi
   return "Ambitious";
 }
 
-function fitScoreFor(rank: number, closingRank: number) {
-  const ratio = rank / closingRank;
-  if (ratio <= 0.72) return Math.min(98, Math.round(88 + (0.72 - ratio) * 20));
-  if (ratio <= 1) return Math.round(62 + (1 - ratio) * 90);
-  return Math.max(28, Math.round(62 - (ratio - 1) * 80));
+function clampScore(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function explanationFor(rank: number, cutoff: Cutoff) {
-  const delta = cutoff.closingRank - rank;
-  if (delta >= 0) {
-    return `Your rank is ${delta.toLocaleString("en-IN")} within the ${cutoff.program} closing rank for ${cutoff.exam}.`;
-  }
+function rankFitScore(rank: number, closingRank: number) {
+  const ratio = rank / closingRank;
+  if (ratio <= 1.12) return clampScore(100 - Math.abs(ratio - 0.9) * 95);
+  return clampScore(72 - (ratio - 1.12) * 120);
+}
 
-  return `Your rank is ${Math.abs(delta).toLocaleString("en-IN")} beyond the ${cutoff.program} closing rank for ${cutoff.exam}, so this is a stretch option.`;
+function placementScore(college: CollegeDetail) {
+  const packageScore = Math.min(100, (college.medianPackage / 24) * 100);
+  const placementRateScore = Math.min(100, college.placementRate);
+  return clampScore(packageScore * 0.65 + placementRateScore * 0.35);
+}
+
+function feeScore(college: CollegeDetail) {
+  return clampScore(100 - Math.max(0, (college.annualFees - 80_000) / 5_500));
+}
+
+function instituteScore(college: CollegeDetail) {
+  if (!college.nirfRank) return clampScore(college.rating * 16);
+  return clampScore(100 - Math.min(72, (college.nirfRank - 1) * 1.15));
+}
+
+function scoreBreakdownFor(rank: number, cutoff: Cutoff, college: CollegeDetail, exactProgram: boolean) {
+  return {
+    rank: rankFitScore(rank, cutoff.closingRank),
+    program: exactProgram ? 100 : 70,
+    placement: placementScore(college),
+    fees: feeScore(college),
+    institute: instituteScore(college)
+  };
+}
+
+function fitScoreFor(rank: number, cutoff: Cutoff, college: CollegeDetail, exactProgram: boolean) {
+  const breakdown = scoreBreakdownFor(rank, cutoff, college, exactProgram);
+  return clampScore(
+    breakdown.rank * 0.42 +
+      breakdown.program * 0.16 +
+      breakdown.placement * 0.18 +
+      breakdown.fees * 0.1 +
+      breakdown.institute * 0.14
+  );
+}
+
+function riskFactorsFor(rank: number, cutoff: Cutoff, college: CollegeDetail) {
+  const risks: string[] = [];
+  if (rank > cutoff.closingRank) risks.push("Rank is outside the last recorded closing-rank line.");
+  if (college.annualFees >= 350_000) risks.push("Annual fees are high compared with public options.");
+  if (college.placementRate < 85) risks.push("Placement rate is below the strongest options in this catalog.");
+  if (!college.nirfRank || college.nirfRank > 50) risks.push("Institute ranking signal is weaker or banded.");
+  if (!risks.length) risks.push("No major catalog risk flags for the chosen exam and program.");
+  return risks;
+}
+
+function explanationFor(rank: number, cutoff: Cutoff, college: CollegeDetail) {
+  const delta = cutoff.closingRank - rank;
+  const rankLine =
+    delta >= 0
+      ? `Your rank is ${delta.toLocaleString("en-IN")} within the ${cutoff.program} closing rank for ${cutoff.exam}.`
+      : `Your rank is ${Math.abs(delta).toLocaleString("en-IN")} beyond the ${cutoff.program} closing rank for ${cutoff.exam}, so this is a stretch option.`;
+  const sourceLine = college.nirfRank
+    ? ` NIRF 2025 Engineering rank ${college.nirfRank} and median placement package of ${college.medianPackage} LPA are included in the score.`
+    : ` Placement strength, fee fit, and catalog source confidence are included because this college has no exact NIRF top-100 rank.`;
+
+  return `${rankLine}${sourceLine}`;
+}
+
+function bestCutoffFor(college: CollegeDetail, input: PredictorInput, program?: string) {
+  const exactCutoffs = college.cutoffs
+    .filter((cutoff) => cutoff.exam === input.exam)
+    .filter((cutoff) => !program || cutoff.program === program)
+    .sort((left, right) => rankFitScore(input.rank, right.closingRank) - rankFitScore(input.rank, left.closingRank));
+
+  if (exactCutoffs.length) return { cutoff: exactCutoffs[0], exactProgram: true };
+
+  const fallbackCutoffs = college.cutoffs
+    .filter((cutoff) => cutoff.exam === input.exam)
+    .sort((left, right) => rankFitScore(input.rank, right.closingRank) - rankFitScore(input.rank, left.closingRank));
+
+  return fallbackCutoffs[0] ? { cutoff: fallbackCutoffs[0], exactProgram: false } : null;
 }
 
 export async function predictColleges(
@@ -358,30 +441,25 @@ export async function predictColleges(
 
     return colleges
       .map((college) => {
-        const matchingCutoffs = college.cutoffs
-          .filter((cutoff) => cutoff.exam === input.exam)
-          .filter((cutoff) => !program || cutoff.program === program)
-          .sort((left, right) => Math.abs(left.closingRank - input.rank) - Math.abs(right.closingRank - input.rank));
-
-        const reachable =
-          matchingCutoffs.find((cutoff) => input.rank <= cutoff.closingRank) ?? matchingCutoffs[0];
-
-        if (!reachable) return null;
+        const match = bestCutoffFor(college, input, program);
+        if (!match) return null;
+        const { cutoff: reachable, exactProgram } = match;
+        const scoreBreakdown = scoreBreakdownFor(input.rank, reachable, college, exactProgram);
 
         return {
           ...toSummary(college, saved.has(college.id)),
           matchedCutoff: reachable,
           confidence: confidenceFor(input.rank, reachable.closingRank),
-          fitScore: fitScoreFor(input.rank, reachable.closingRank),
+          fitScore: fitScoreFor(input.rank, reachable, college, exactProgram),
           rankDelta: reachable.closingRank - input.rank,
-          explanation: explanationFor(input.rank, reachable)
+          scoreBreakdown,
+          riskFactors: riskFactorsFor(input.rank, reachable, college),
+          explanation: explanationFor(input.rank, reachable, college)
         };
       })
       .filter(Boolean)
       .sort((left, right) => {
-        const leftDelta = Math.abs((left as PredictorMatch).matchedCutoff.closingRank - input.rank);
-        const rightDelta = Math.abs((right as PredictorMatch).matchedCutoff.closingRank - input.rank);
-        return leftDelta - rightDelta;
+        return (right as PredictorMatch).fitScore - (left as PredictorMatch).fitScore;
       })
       .slice(0, 6) as PredictorMatch[];
   };
@@ -409,10 +487,12 @@ export async function predictColleges(
 export async function createUserRecord(
   name: string,
   email: string,
-  passwordHash: string
+  passwordHash: string,
+  role: UserRole = "student"
 ): Promise<UserSafe> {
   const prisma = getPrisma();
   const normalizedEmail = normalizeEmail(email);
+  const normalizedRole = normalizeRole(role);
 
   if (!prisma) {
     const memory = getMemory();
@@ -423,18 +503,19 @@ export async function createUserRecord(
       id: crypto.randomUUID(),
       name,
       email: normalizedEmail,
-      passwordHash
+      passwordHash,
+      role: normalizedRole
     };
     memory.users.set(user.id, user);
-    return { id: user.id, name: user.name, email: user.email };
+    return { id: user.id, name: user.name, email: user.email, role: user.role };
   }
 
   const user = await prisma.user.create({
-    data: { name, email: normalizedEmail, passwordHash },
-    select: { id: true, name: true, email: true }
+    data: { name, email: normalizedEmail, passwordHash, role: normalizedRole },
+    select: { id: true, name: true, email: true, role: true }
   });
 
-  return user;
+  return { ...user, role: normalizeRole(user.role) };
 }
 
 export async function findUserByEmail(email: string): Promise<UserWithPassword | null> {
@@ -447,10 +528,12 @@ export async function findUserByEmail(email: string): Promise<UserWithPassword |
     );
   }
 
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { email: normalizedEmail },
-    select: { id: true, name: true, email: true, passwordHash: true }
+    select: { id: true, name: true, email: true, role: true, passwordHash: true }
   });
+
+  return user ? { ...user, role: normalizeRole(user.role) } : null;
 }
 
 export async function createSessionRecord(userId: string) {
@@ -486,12 +569,12 @@ export async function getUserBySession(sessionId?: string): Promise<UserSafe | n
     }
 
     const user = memory.users.get(session.userId);
-    return user ? { id: user.id, name: user.name, email: user.email } : null;
+    return user ? { id: user.id, name: user.name, email: user.email, role: user.role } : null;
   }
 
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
-    include: { user: { select: { id: true, name: true, email: true } } }
+    include: { user: { select: { id: true, name: true, email: true, role: true } } }
   });
 
   if (!session) return null;
@@ -500,7 +583,11 @@ export async function getUserBySession(sessionId?: string): Promise<UserSafe | n
     return null;
   }
 
-  return session.user;
+  return { ...session.user, role: normalizeRole(session.user.role) };
+}
+
+export function isAdminUser(user: UserSafe | null | undefined) {
+  return user?.role === "admin";
 }
 
 export async function deleteSessionRecord(sessionId?: string) {
@@ -784,6 +871,10 @@ export async function importCollegeRows(rows: CollegeImportRow[]) {
       const detail: CollegeDetail = {
         ...row,
         id: row.slug,
+        nirfRank: row.nirfRank ?? null,
+        dataVerifiedAt: row.dataVerifiedAt ?? new Date().toISOString(),
+        dataSourceUrls: row.dataSourceUrls ?? [],
+        dataNotes: row.dataNotes ?? "Imported from admin CSV.",
         courses: [defaultCourseFromImport(row)],
         cutoffs: [],
         reviews: [],
@@ -813,6 +904,10 @@ export async function importCollegeRows(rows: CollegeImportRow[]) {
         highestPackage: row.highestPackage,
         placementRate: row.placementRate,
         campusSize: row.campusSize,
+        nirfRank: row.nirfRank ?? null,
+        dataVerifiedAt: row.dataVerifiedAt ? new Date(row.dataVerifiedAt) : new Date(),
+        dataSourceUrls: row.dataSourceUrls ?? [],
+        dataNotes: row.dataNotes ?? "Imported from admin CSV.",
         exams: row.exams,
         programs: row.programs,
         facilities: row.facilities,
@@ -834,6 +929,10 @@ export async function importCollegeRows(rows: CollegeImportRow[]) {
         highestPackage: row.highestPackage,
         placementRate: row.placementRate,
         campusSize: row.campusSize,
+        nirfRank: row.nirfRank ?? null,
+        dataVerifiedAt: row.dataVerifiedAt ? new Date(row.dataVerifiedAt) : new Date(),
+        dataSourceUrls: row.dataSourceUrls ?? [],
+        dataNotes: row.dataNotes ?? "Imported from admin CSV.",
         exams: row.exams,
         programs: row.programs,
         facilities: row.facilities,

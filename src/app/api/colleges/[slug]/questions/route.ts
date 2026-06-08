@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createDiscussionQuestion, getCollegeBySlug, getCollegeDiscussions } from "@/lib/data";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { discussionQuestionSchema } from "@/lib/validation";
 
 export async function GET(
@@ -22,6 +23,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  const limited = enforceRateLimit(request, "discussion:question", { limit: 10, windowMs: 5 * 60 * 1000 });
+  if (limited) return limited;
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in to ask a question." }, { status: 401 });
