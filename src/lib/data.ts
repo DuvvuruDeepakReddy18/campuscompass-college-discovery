@@ -1,8 +1,13 @@
 import type {
   Course,
   Cutoff,
+  CollegeImportRow,
   CollegeDetail,
   CollegeSummary,
+  CreateDiscussionAnswerInput,
+  CreateDiscussionQuestionInput,
+  DiscussionAnswer,
+  DiscussionQuestion,
   PredictorInput,
   PredictorMatch,
   Review,
@@ -32,6 +37,8 @@ type MemoryStore = {
   sessions: Map<string, { userId: string; expiresAt: Date }>;
   savedColleges: Map<string, Set<string>>;
   savedComparisons: Map<string, SavedComparison[]>;
+  discussionQuestions: Map<string, DiscussionQuestion>;
+  discussionAnswers: Map<string, DiscussionAnswer[]>;
 };
 
 const memoryGlobal = globalThis as unknown as {
@@ -45,7 +52,9 @@ function getMemory() {
       users: new Map(),
       sessions: new Map(),
       savedColleges: new Map(),
-      savedComparisons: new Map()
+      savedComparisons: new Map(),
+      discussionQuestions: new Map(),
+      discussionAnswers: new Map()
     };
   }
 
@@ -73,6 +82,10 @@ function clampPageSize(value?: number) {
 function getSavedSet(userId?: string) {
   if (!userId) return new Set<string>();
   return getMemory().savedColleges.get(userId) ?? new Set<string>();
+}
+
+function getMemoryUser(userId: string) {
+  return getMemory().users.get(userId);
 }
 
 function toSummary(college: CollegeDetail, saved = false): CollegeSummary {
@@ -313,8 +326,24 @@ export async function getCollegesByIds(ids: string[], userId?: string) {
 
 function confidenceFor(rank: number, closingRank: number): PredictorMatch["confidence"] {
   if (rank <= closingRank * 0.72) return "Likely";
-  if (rank <= closingRank * 0.92) return "Reach";
+  if (rank <= closingRank * 1.12) return "Reach";
   return "Ambitious";
+}
+
+function fitScoreFor(rank: number, closingRank: number) {
+  const ratio = rank / closingRank;
+  if (ratio <= 0.72) return Math.min(98, Math.round(88 + (0.72 - ratio) * 20));
+  if (ratio <= 1) return Math.round(62 + (1 - ratio) * 90);
+  return Math.max(28, Math.round(62 - (ratio - 1) * 80));
+}
+
+function explanationFor(rank: number, cutoff: Cutoff) {
+  const delta = cutoff.closingRank - rank;
+  if (delta >= 0) {
+    return `Your rank is ${delta.toLocaleString("en-IN")} within the ${cutoff.program} closing rank for ${cutoff.exam}.`;
+  }
+
+  return `Your rank is ${Math.abs(delta).toLocaleString("en-IN")} beyond the ${cutoff.program} closing rank for ${cutoff.exam}, so this is a stretch option.`;
 }
 
 export async function predictColleges(
@@ -342,7 +371,10 @@ export async function predictColleges(
         return {
           ...toSummary(college, saved.has(college.id)),
           matchedCutoff: reachable,
-          confidence: confidenceFor(input.rank, reachable.closingRank)
+          confidence: confidenceFor(input.rank, reachable.closingRank),
+          fitScore: fitScoreFor(input.rank, reachable.closingRank),
+          rankDelta: reachable.closingRank - input.rank,
+          explanation: explanationFor(input.rank, reachable)
         };
       })
       .filter(Boolean)
@@ -590,4 +622,226 @@ export async function getSavedComparisons(userId: string) {
     collegeIds: row.collegeIds,
     createdAt: row.createdAt.toISOString()
   }));
+}
+
+export async function getCollegeDiscussions(collegeId: string): Promise<DiscussionQuestion[]> {
+  const prisma = getPrisma();
+
+  if (!prisma) {
+    const memory = getMemory();
+    return Array.from(memory.discussionQuestions.values())
+      .filter((question) => question.collegeId === collegeId)
+      .map((question) => ({
+        ...question,
+        answers: memory.discussionAnswers.get(question.id) ?? []
+      }))
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+  }
+
+  const rows = await prisma.discussionQuestion.findMany({
+    where: { collegeId },
+    orderBy: { createdAt: "desc" },
+    include: { answers: { orderBy: { createdAt: "asc" } } }
+  });
+
+  return rows.map((question) => ({
+    id: question.id,
+    collegeId: question.collegeId,
+    authorName: question.authorName,
+    title: question.title,
+    body: question.body,
+    createdAt: question.createdAt.toISOString(),
+    answers: question.answers.map((answer) => ({
+      id: answer.id,
+      questionId: answer.questionId,
+      authorName: answer.authorName,
+      body: answer.body,
+      createdAt: answer.createdAt.toISOString()
+    }))
+  }));
+}
+
+export async function createDiscussionQuestion(
+  userId: string,
+  input: CreateDiscussionQuestionInput
+): Promise<DiscussionQuestion> {
+  const prisma = getPrisma();
+
+  if (!prisma) {
+    const memory = getMemory();
+    const college = memory.colleges.find((item) => item.id === input.collegeId);
+    const user = getMemoryUser(userId);
+    if (!college) throw new Error("College not found.");
+    if (!user) throw new Error("User not found.");
+
+    const question: DiscussionQuestion = {
+      id: crypto.randomUUID(),
+      collegeId: input.collegeId,
+      authorName: user.name,
+      title: input.title,
+      body: input.body,
+      createdAt: new Date().toISOString(),
+      answers: []
+    };
+    memory.discussionQuestions.set(question.id, question);
+    return question;
+  }
+
+  const [college, user] = await Promise.all([
+    prisma.college.findUnique({ where: { id: input.collegeId }, select: { id: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } })
+  ]);
+  if (!college) throw new Error("College not found.");
+  if (!user) throw new Error("User not found.");
+
+  const question = await prisma.discussionQuestion.create({
+    data: {
+      collegeId: input.collegeId,
+      userId,
+      authorName: user.name,
+      title: input.title,
+      body: input.body
+    },
+    include: { answers: true }
+  });
+
+  return {
+    id: question.id,
+    collegeId: question.collegeId,
+    authorName: question.authorName,
+    title: question.title,
+    body: question.body,
+    createdAt: question.createdAt.toISOString(),
+    answers: []
+  };
+}
+
+export async function createDiscussionAnswer(
+  userId: string,
+  questionId: string,
+  input: CreateDiscussionAnswerInput
+): Promise<DiscussionAnswer> {
+  const prisma = getPrisma();
+
+  if (!prisma) {
+    const memory = getMemory();
+    const question = memory.discussionQuestions.get(questionId);
+    const user = getMemoryUser(userId);
+    if (!question) throw new Error("Question not found.");
+    if (!user) throw new Error("User not found.");
+
+    const answer: DiscussionAnswer = {
+      id: crypto.randomUUID(),
+      questionId,
+      authorName: user.name,
+      body: input.body,
+      createdAt: new Date().toISOString()
+    };
+    memory.discussionAnswers.set(questionId, [...(memory.discussionAnswers.get(questionId) ?? []), answer]);
+    return answer;
+  }
+
+  const [question, user] = await Promise.all([
+    prisma.discussionQuestion.findUnique({ where: { id: questionId }, select: { id: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } })
+  ]);
+  if (!question) throw new Error("Question not found.");
+  if (!user) throw new Error("User not found.");
+
+  const answer = await prisma.discussionAnswer.create({
+    data: {
+      questionId,
+      userId,
+      authorName: user.name,
+      body: input.body
+    }
+  });
+
+  return {
+    id: answer.id,
+    questionId: answer.questionId,
+    authorName: answer.authorName,
+    body: answer.body,
+    createdAt: answer.createdAt.toISOString()
+  };
+}
+
+function defaultCourseFromImport(row: CollegeImportRow) {
+  return {
+    name: `${row.programs[0] ?? "General"} Program`,
+    duration: "4 years",
+    annualFees: row.annualFees,
+    seats: 120
+  };
+}
+
+export async function importCollegeRows(rows: CollegeImportRow[]) {
+  const prisma = getPrisma();
+
+  if (!prisma) {
+    const memory = getMemory();
+    for (const row of rows) {
+      const detail: CollegeDetail = {
+        ...row,
+        id: row.slug,
+        courses: [defaultCourseFromImport(row)],
+        cutoffs: [],
+        reviews: [],
+        saved: false
+      };
+      const existingIndex = memory.colleges.findIndex((college) => college.slug === row.slug);
+      if (existingIndex >= 0) memory.colleges[existingIndex] = detail;
+      else memory.colleges.push(detail);
+    }
+    return { imported: rows.length };
+  }
+
+  for (const row of rows) {
+    await prisma.college.upsert({
+      where: { slug: row.slug },
+      update: {
+        name: row.name,
+        city: row.city,
+        state: row.state,
+        type: row.type,
+        overview: row.overview,
+        established: row.established,
+        accreditation: row.accreditation,
+        annualFees: row.annualFees,
+        rating: row.rating,
+        medianPackage: row.medianPackage,
+        highestPackage: row.highestPackage,
+        placementRate: row.placementRate,
+        campusSize: row.campusSize,
+        exams: row.exams,
+        programs: row.programs,
+        facilities: row.facilities,
+        topRecruiters: row.topRecruiters
+      },
+      create: {
+        id: row.slug,
+        slug: row.slug,
+        name: row.name,
+        city: row.city,
+        state: row.state,
+        type: row.type,
+        overview: row.overview,
+        established: row.established,
+        accreditation: row.accreditation,
+        annualFees: row.annualFees,
+        rating: row.rating,
+        medianPackage: row.medianPackage,
+        highestPackage: row.highestPackage,
+        placementRate: row.placementRate,
+        campusSize: row.campusSize,
+        exams: row.exams,
+        programs: row.programs,
+        facilities: row.facilities,
+        topRecruiters: row.topRecruiters,
+        courses: { create: defaultCourseFromImport(row) }
+      }
+    });
+  }
+
+  return { imported: rows.length };
 }

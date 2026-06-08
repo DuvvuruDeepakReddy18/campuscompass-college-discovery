@@ -134,12 +134,15 @@ export function PredictorPanel({ facets, onCompare }: PredictorPanelProps) {
               </span>
             </div>
             <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
-              <span>Closing rank {formatRank(match.matchedCutoff.closingRank)}</span>
+              <span>Score {match.fitScore}/100</span>
               <Button size="sm" variant="ghost" onClick={() => onCompare(match)}>
                 <Plus className="h-4 w-4" />
                 Compare
               </Button>
             </div>
+            <p className="mt-2 text-xs leading-5 text-muted">
+              Closing rank {formatRank(match.matchedCutoff.closingRank)}. {match.explanation}
+            </p>
           </div>
         ))}
         {!matches.length ? (

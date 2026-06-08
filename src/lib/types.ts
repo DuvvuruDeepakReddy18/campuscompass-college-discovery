@@ -85,6 +85,9 @@ export type PredictorInput = {
 export type PredictorMatch = CollegeSummary & {
   matchedCutoff: Cutoff;
   confidence: "Likely" | "Reach" | "Ambitious";
+  fitScore: number;
+  rankDelta: number;
+  explanation: string;
 };
 
 export type UserSafe = {
@@ -98,4 +101,53 @@ export type SavedComparison = {
   name: string;
   collegeIds: string[];
   createdAt: string;
+};
+
+export type DiscussionAnswer = {
+  id: string;
+  questionId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+};
+
+export type DiscussionQuestion = {
+  id: string;
+  collegeId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  answers: DiscussionAnswer[];
+};
+
+export type CreateDiscussionQuestionInput = {
+  collegeId: string;
+  title: string;
+  body: string;
+};
+
+export type CreateDiscussionAnswerInput = {
+  body: string;
+};
+
+export type CollegeImportRow = {
+  slug: string;
+  name: string;
+  city: string;
+  state: string;
+  type: string;
+  overview: string;
+  established: number;
+  accreditation: string;
+  annualFees: number;
+  rating: number;
+  medianPackage: number;
+  highestPackage: number;
+  placementRate: number;
+  campusSize: number;
+  exams: string[];
+  programs: string[];
+  facilities: string[];
+  topRecruiters: string[];
 };

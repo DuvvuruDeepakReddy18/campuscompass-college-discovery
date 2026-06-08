@@ -41,3 +41,17 @@ export const savedComparisonSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   collegeIds: z.array(z.string().trim().min(1)).min(2).max(3)
 });
+
+export const discussionQuestionSchema = z.object({
+  title: z.string().trim().min(6, "Question title should be at least 6 characters").max(120),
+  body: z.string().trim().min(12, "Question details should be at least 12 characters").max(800)
+});
+
+export const discussionAnswerSchema = z.object({
+  body: z.string().trim().min(8, "Answer should be at least 8 characters").max(800)
+});
+
+export const adminImportSchema = z.object({
+  csv: z.string().min(20, "CSV content is required"),
+  token: z.string().optional()
+});

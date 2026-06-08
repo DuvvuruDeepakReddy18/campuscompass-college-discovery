@@ -76,8 +76,18 @@ try {
   await page.getByText("IIIT Hyderabad").first().click();
   await page.waitForURL(/\/colleges\/iiit-hyderabad/, { timeout: 10000 });
   await page.getByRole("heading", { name: "Courses" }).waitFor({ timeout: 10000 });
+  await page.getByPlaceholder("Ask about placements, hostels, branches, or admissions").fill("How active is AI research?");
+  await page.getByPlaceholder("Add context so other students can answer precisely").fill("I want to know whether students can join AI lab projects early.");
+  await page.getByRole("button", { name: "Ask question" }).click();
+  await page.getByText("How active is AI research?").waitFor({ timeout: 10000 });
   await capture("desktop-detail.png");
-  checks.push("detail page rendered courses, cutoffs, placements, and reviews");
+  checks.push("detail page rendered courses, cutoffs, placements, reviews, and live Q&A");
+
+  await page.goto(`${baseUrl}/admin/import`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "College CSV import" }).waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Import colleges" }).click();
+  await page.getByText("Imported 1 college rows.").waitFor({ timeout: 10000 });
+  checks.push("admin CSV import accepted structured catalog data");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(baseUrl, { waitUntil: "networkidle" });

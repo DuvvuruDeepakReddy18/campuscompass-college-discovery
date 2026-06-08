@@ -8,6 +8,7 @@
     "start": "next start",
     "postinstall": "prisma generate",
     "lint": "eslint",
+    "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "verify:app": "node tools/verify-app.mjs",
     "db:generate": "prisma generate",

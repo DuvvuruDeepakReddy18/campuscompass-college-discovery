@@ -16,6 +16,8 @@ model User {
   sessions          Session[]
   savedColleges     SavedCollege[]
   savedComparisons  SavedComparison[]
+  questions         DiscussionQuestion[]
+  answers           DiscussionAnswer[]
 }
 
 model Session {
@@ -54,10 +56,42 @@ model College {
   cutoffs        Cutoff[]
   reviews        Review[]
   savedBy        SavedCollege[]
+  questions      DiscussionQuestion[]
 
   @@index([state])
   @@index([rating])
   @@index([annualFees])
+}
+
+model DiscussionQuestion {
+  id         String             @id @default(cuid())
+  collegeId  String
+  userId     String?
+  authorName String
+  title      String
+  body       String
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  college    College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  user       User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  answers    DiscussionAnswer[]
+
+  @@index([collegeId, createdAt])
+  @@index([userId])
+}
+
+model DiscussionAnswer {
+  id         String             @id @default(cuid())
+  questionId String
+  userId     String?
+  authorName String
+  body       String
+  createdAt  DateTime           @default(now())
+  question   DiscussionQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  user       User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([questionId, createdAt])
+  @@index([userId])
 }
 
 model Course {

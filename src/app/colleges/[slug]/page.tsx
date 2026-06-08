@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Building2, CalendarDays, MapPin, Star, UsersRound } from "lucide-react";
+import { DiscussionPanel } from "@/components/discussion-panel";
 import { DetailActions } from "@/components/detail-actions";
 import { getCurrentUser } from "@/lib/auth";
 import { getCollegeBySlug } from "@/lib/data";
@@ -187,6 +188,8 @@ export default async function CollegePage({
           ))}
         </div>
       </section>
+
+      <DiscussionPanel collegeSlug={college.slug} />
     </main>
   );
 }
