@@ -4,6 +4,8 @@ Full Stack Engineer submission for Track B: College Discovery Platform.
 
 CampusCompass is a production-oriented MVP for searching colleges, comparing options, predicting admissions from exam rank, and saving decision shortlists behind lightweight authentication.
 
+Live production URL: https://campuscompass-college-discovery.vercel.app
+
 ## Scope Chosen
 
 - Role: Full Stack Engineer
@@ -37,7 +39,7 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-For this Codex run, a dev server is already running at `http://127.0.0.1:3007`.
+Production is deployed at `https://campuscompass-college-discovery.vercel.app`.
 
 For a real PostgreSQL-backed run:
 
